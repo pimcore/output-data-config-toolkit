@@ -60,6 +60,15 @@ output_data_config_toolkit:
 
 [Read more about the classification store display modes.](doc/classificationstore.md)
 
+### Permissions
+All admin endpoints under `/admin/outputdataconfig/admin/` require the `bundle_outputDataConfigToolkit`
+user permission. In addition, the permissions of the related data object are enforced:
+- listing and reading configurations requires `view` on the object (an inherited configuration can be read
+  via `get-output-config` by passing the optional `object_id` parameter of an object it is inherited by),
+- saving, creating and resetting configurations requires `save` on the object that owns the configuration.
+
+Requests failing these checks are answered with HTTP 403.
+
 ## Defining output data configuration for different output channels
 
 Output data configurations can be configured in an additional tab in the data object editor.

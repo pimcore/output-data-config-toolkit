@@ -132,6 +132,15 @@ pimcore.bundle.outputDataConfigToolkit.OutputDataConfigDialog = Class.create(pim
                 },
                 region:'east',
                 tbar: headerConfig,
+                hideHeaders: true,
+                columns: [{
+                    xtype: 'treecolumn',
+                    dataIndex: 'text',
+                    flex: 1,
+                    renderer: function (value) {
+                        return Ext.util.Format.htmlEncode(value);
+                    }
+                }],
 
                 title: t('output_channel_definition'),
                 layout:'fit',
@@ -413,6 +422,15 @@ pimcore.bundle.outputDataConfigToolkit.OutputDataConfigDialog = Class.create(pim
             autoScroll: true,
             height: 200,
             rootVisible: false,
+            hideHeaders: true,
+            columns: [{
+                xtype: 'treecolumn',
+                dataIndex: 'text',
+                flex: 1,
+                renderer: function (value) {
+                    return Ext.util.Format.htmlEncode(value);
+                }
+            }],
             viewConfig: {
                 plugins: {
                     ptype: 'treeviewdragdrop',
