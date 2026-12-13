@@ -24,8 +24,10 @@ use Pimcore\Db;
 use Pimcore\Model\DataObject;
 use Pimcore\Model\DataObject\Classificationstore;
 use Pimcore\Model\FactoryInterface;
+use Pimcore\Model\User;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\Routing\Annotation\Route;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
@@ -56,6 +58,25 @@ class ClassController extends UserAwareController
      */
     public function getClassDefinitionForColumnConfigAction(Request $request, EventDispatcherInterface $eventDispatcher, FactoryInterface $factory)
     {
+        $user = $this->getPimcoreUser();
+        if (!$user instanceof User || !$user->isAllowed('bundle_outputDataConfigToolkit')) {
+            throw new AccessDeniedHttpException(
+                'Attempt to access output data configurations, but has no permission to do so.'
+            );
+        }
+
+        foreach (['oid', 'target_oid'] as $parameter) {
+            $contextId = $request->query->getInt($parameter);
+            if ($contextId <= 0) {
+                continue;
+            }
+
+            $contextObject = DataObject\AbstractObject::getById($contextId);
+            if (!$contextObject instanceof DataObject\AbstractObject || !$contextObject->isAllowed('view', $user)) {
+                throw new AccessDeniedHttpException('Access to the requested object is not allowed.');
+            }
+        }
+
         $classId = $request->query->getString('id');
         $class = DataObject\ClassDefinition::getById($classId);
         $objectId = $request->query->getInt('oid');

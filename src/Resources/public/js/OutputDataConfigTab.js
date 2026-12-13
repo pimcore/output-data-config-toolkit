@@ -183,7 +183,8 @@ pimcore.bundle.outputDataConfigToolkit.Tab = Class.create({
         Ext.Ajax.request({
             url: '/admin/outputdataconfig/admin/get-output-config',
             params: {
-                config_id: configId
+                config_id: configId,
+                object_id: this.object.id
             },
             success: function(response) {
                 var data = Ext.decode(response.responseText);
