@@ -97,7 +97,13 @@ class AdminController extends UserAwareController
             return $this->jsonResponse(['success' => true, 'object' => false]);
         }
 
-        $data = ['id' => $event->getObject()->getId()];
+        $resultObject = $event->getObject();
+        if ($resultObject->getId() !== $object->getId()
+            && !$resultObject->isAllowed('view', $this->getPimcoreUser())) {
+            throw new AccessDeniedHttpException('Access to the requested object is not allowed.');
+        }
+
+        $data = ['id' => $resultObject->getId()];
 
         return $this->jsonResponse(['success' => true, 'object' => $data]);
     }
