@@ -25,6 +25,7 @@ use Pimcore\Model\DataObject\AbstractObject;
 use Pimcore\Model\DataObject\ClassDefinition;
 use Pimcore\Model\DataObject\Classificationstore\KeyConfig;
 use Pimcore\Model\DataObject\Objectbrick\Definition;
+use Pimcore\Model\User;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -40,6 +41,10 @@ use Symfony\Contracts\Translation\TranslatorInterface;
 class AdminController extends UserAwareController
 {
     use JsonHelperTrait;
+
+    private const BUNDLE_PERMISSION = 'bundle_outputDataConfigToolkit';
+
+    private const NOT_FOUND_SUFFIX = ' not found.';
 
     public function __construct(protected TranslatorInterface $translator)
     {
@@ -70,6 +75,8 @@ class AdminController extends UserAwareController
     #[Route('/initialize')]
     public function initializeAction(Request $request, EventDispatcherInterface $eventDispatcher)
     {
+        $this->checkBundlePermission();
+
         $objectId = ParameterBagHelper::getInt($request->query, 'id');
         $object = AbstractObject::getById($objectId);
 
@@ -89,7 +96,12 @@ class AdminController extends UserAwareController
             return $this->jsonResponse(['success' => true, 'object' => false]);
         }
 
-        $data = ['id' => $event->getObject()->getId()];
+        $resultObject = $event->getObject();
+        if ($resultObject->getId() !== $object->getId() && !$resultObject->isAllowed('view', $this->getPimcoreUser())) {
+            return $this->jsonResponse(['success' => false, 'object' => false]);
+        }
+
+        $data = ['id' => $resultObject->getId()];
 
         return $this->jsonResponse(['success' => true, 'object' => $data]);
     }
@@ -102,6 +114,8 @@ class AdminController extends UserAwareController
     #[Route('/get-output-configs')]
     public function getOutputConfigsAction(Request $request)
     {
+        $this->checkBundlePermission();
+
         Service::initChannelsForRootobject();
         $channels = Service::getChannels();
 
@@ -165,6 +179,8 @@ class AdminController extends UserAwareController
     #[Route('/reset-output-config')]
     public function resetOutputConfigAction(Request $request)
     {
+        $this->checkBundlePermission();
+
         try {
             $config = $this->getOutputDefinition(ParameterBagHelper::getInt($request->query, 'config_id'));
             if ($request->query->has('object_id')) {
@@ -194,6 +210,8 @@ class AdminController extends UserAwareController
     #[Route('/get-output-config')]
     public function getOutputConfigAction(Request $request)
     {
+        $this->checkBundlePermission();
+
         try {
             $config = $this->getOutputDefinition(ParameterBagHelper::getInt($request->query, 'config_id'));
             if ($request->query->has('object_id')) {
@@ -225,13 +243,16 @@ class AdminController extends UserAwareController
     #[Route('/get-or-create-output-config')]
     public function getOrCreateOutputConfigAction(Request $request)
     {
+        $this->checkBundlePermission();
+
         try {
             $config = OutputDefinition::getById(ParameterBagHelper::getInt($request->query, 'config_id'));
             $class = null;
             $object = null;
             if ($config) {
                 if ($request->query->has('objectId')) {
-                    $object = $this->getObjectIfAllowed(ParameterBagHelper::getInt($request->query, 'objectId'), 'view');
+                    $objectId = ParameterBagHelper::getInt($request->query, 'objectId');
+                    $object = $this->getObjectIfAllowed($objectId, 'view');
                     $this->assertConfigBelongsTo($config, $object);
                 } else {
                     $this->getObjectIfAllowed((int) $config->getObjectId(), 'view');
@@ -241,11 +262,15 @@ class AdminController extends UserAwareController
                     $class = ClassDefinition::getByName($request->query->getString('class_id'));
                 }
                 if (!$class) {
-                    throw new \Exception('Class ' . $request->query->getString('class_id') . ' not found.');
+                    throw new \Exception('Class ' . $request->query->getString('class_id') . self::NOT_FOUND_SUFFIX);
                 }
 
                 $object = $this->getObjectIfAllowed(ParameterBagHelper::getInt($request->query, 'objectId'), 'view');
-                $config = OutputDefinition::getByObjectIdClassIdChannel($object->getId(), $class->getId(), $request->query->getString('channel'));
+                $config = OutputDefinition::getByObjectIdClassIdChannel(
+                    $object->getId(),
+                    $class->getId(),
+                    $request->query->getString('channel')
+                );
             }
 
             if ($config) {
@@ -337,6 +362,8 @@ class AdminController extends UserAwareController
     #[Route('/get-attribute-labels')]
     public function getAttributeLabelsAction(Request $request)
     {
+        $this->checkBundlePermission();
+
         $configration = json_decode($request->request->getString('configuration'));
         $class = ClassDefinition::getById($request->request->getString('classId'));
 
@@ -426,6 +453,8 @@ class AdminController extends UserAwareController
     #[Route('/get-field-definition')]
     public function getFieldDefinitionAction(Request $request)
     {
+        $this->checkBundlePermission();
+
         try {
             $objectClass = ClassDefinition::getById($request->query->getString('class_id'));
             $def = $this->getFieldDefinition($request->query->getString('key'), $objectClass);
@@ -446,6 +475,8 @@ class AdminController extends UserAwareController
     #[Route('/save-output-config')]
     public function saveOutputConfigAction(Request $request, EventDispatcherInterface $eventDispatcher)
     {
+        $this->checkBundlePermission();
+
         try {
             $object = $this->getObjectIfAllowed(ParameterBagHelper::getInt($request->request, 'object_id'), 'save');
             $config = $this->getOutputDefinition(ParameterBagHelper::getInt($request->request, 'config_id'));
@@ -483,6 +514,17 @@ class AdminController extends UserAwareController
     }
 
     /**
+     * @throws AccessDeniedHttpException
+     */
+    private function checkBundlePermission(): void
+    {
+        $user = $this->getPimcoreUser();
+        if (!$user instanceof User || !$user->isAllowed(self::BUNDLE_PERMISSION)) {
+            throw new AccessDeniedHttpException('Missing permission for output data configurations.');
+        }
+    }
+
+    /**
      * Loads the data object and checks the given permission of the current user on it.
      *
      * @throws NotFoundHttpException
@@ -492,7 +534,7 @@ class AdminController extends UserAwareController
     {
         $object = AbstractObject::getById($objectId);
         if (!$object instanceof AbstractObject) {
-            throw new NotFoundHttpException('Data Object with ID ' . $objectId . ' not found.');
+            throw new NotFoundHttpException('Data Object with ID ' . $objectId . self::NOT_FOUND_SUFFIX);
         }
 
         if (!$object->isAllowed($permission, $this->getPimcoreUser())) {
@@ -509,7 +551,7 @@ class AdminController extends UserAwareController
     {
         $config = OutputDefinition::getById($configId);
         if (!$config instanceof OutputDefinition) {
-            throw new NotFoundHttpException('Output configuration with ID ' . $configId . ' not found.');
+            throw new NotFoundHttpException('Output configuration with ID ' . $configId . self::NOT_FOUND_SUFFIX);
         }
 
         return $config;

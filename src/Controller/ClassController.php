@@ -22,8 +22,10 @@ use Pimcore\Helper\ParameterBagHelper;
 use Pimcore\Model\DataObject;
 use Pimcore\Model\DataObject\Classificationstore;
 use Pimcore\Model\FactoryInterface;
+use Pimcore\Model\User;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
@@ -53,6 +55,24 @@ class ClassController extends UserAwareController
     #[Route('/get-class-definition-for-column-config', methods: ['GET'])]
     public function getClassDefinitionForColumnConfigAction(Request $request, EventDispatcherInterface $eventDispatcher, FactoryInterface $factory)
     {
+        $user = $this->getPimcoreUser();
+        if (!$user instanceof User || !$user->isAllowed('bundle_outputDataConfigToolkit')) {
+            throw new AccessDeniedHttpException('Missing permission for output data configurations.');
+        }
+
+        // the class definition is filtered by the custom layouts of these objects, the user must be able to view them
+        foreach (['oid', 'target_oid'] as $parameter) {
+            $contextId = ParameterBagHelper::getInt($request->query, $parameter);
+            if ($contextId <= 0) {
+                continue;
+            }
+
+            $contextObject = DataObject\AbstractObject::getById($contextId);
+            if (!$contextObject instanceof DataObject\AbstractObject || !$contextObject->isAllowed('view', $user)) {
+                throw new AccessDeniedHttpException('Access to the requested object is not allowed.');
+            }
+        }
+
         $classId = $request->query->getString('id');
         $class = DataObject\ClassDefinition::getById($classId);
         $objectId = ParameterBagHelper::getInt($request->query, 'oid');

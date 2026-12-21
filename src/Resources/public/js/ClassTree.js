@@ -254,6 +254,16 @@ pimcore.bundle.outputDataConfigToolkit.ClassTree = Class.create(pimcore.object.h
             rootVisible: false,
             bufferedRenderer: false,
             animate: false,
+            hideHeaders: true,
+            columns: [{
+                xtype: 'treecolumn',
+                dataIndex: 'text',
+                flex: 1,
+                // node texts contain user-controlled labels, render them as text and not as HTML
+                renderer: function (value) {
+                    return Ext.util.Format.htmlEncode(value);
+                }
+            }],
             root: {
                 id: "0",
                 root: true,

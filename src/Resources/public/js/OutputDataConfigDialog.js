@@ -168,7 +168,7 @@ pimcore.bundle.outputDataConfigToolkit.OutputDataConfigDialog = Class.create(pim
                                     attr = record.data.configAttributes;
                                 }
                                 var element = this.getConfigElement(attr);
-                                var copy = element.getCopyNode(record);
+                                var copy = this.getSafeCopyNode(element, record);
                                 data.records = [copy]; // assign the copy as the new dropNode
                                 var window = element.getConfigDialog(copy);
 
@@ -290,9 +290,7 @@ pimcore.bundle.outputDataConfigToolkit.OutputDataConfigDialog = Class.create(pim
                 var treenode = this.getConfigElement(configuration[i]).getConfigTreeNode(configuration[i]);
 
                 // tooltips are rendered as HTML, strip markup characters from stored values
-                if (typeof treenode.qtip === 'string') {
-                    treenode.qtip = treenode.qtip.replace(/[<>&"']/g, '');
-                }
+                treenode.qtip = this.stripMarkup(treenode.qtip);
 
                 if(configuration[i].childs) {
                     var childs = this.doBuildChannelConfigTree(configuration[i].childs);
@@ -302,7 +300,7 @@ pimcore.bundle.outputDataConfigToolkit.OutputDataConfigDialog = Class.create(pim
                     }
                 }
                 // only accept plain paths as custom icon, the value ends up unescaped in the node markup
-                if (typeof configuration[i].icon === 'string' && /^\/[^"'<>()\\\s]*$/.test(configuration[i].icon)) {
+                if (typeof configuration[i].icon === 'string' && /^\/(?!\/)[^"'<>()\\\s]*$/.test(configuration[i].icon)) {
                     treenode.iconCls = null;
                     treenode.icon = configuration[i].icon;
                 }
@@ -359,6 +357,20 @@ pimcore.bundle.outputDataConfigToolkit.OutputDataConfigDialog = Class.create(pim
         return this.leftPanel;
     },
 
+    // tooltips (qtip) are rendered as HTML, strip markup characters from user-controlled values
+    stripMarkup: function (value) {
+        return typeof value === 'string' ? value.replace(/[<>&"']/g, '') : value;
+    },
+
+    // every node added to the configuration (drag and drop, double click, "add all") goes through here
+    getSafeCopyNode: function (element, record) {
+        var copy = element.getCopyNode(record);
+        if (copy && copy.data && typeof copy.data.qtip === 'string') {
+            copy.set('qtip', this.stripMarkup(copy.data.qtip));
+        }
+        return copy;
+    },
+
     getClassTree: function(url, id,  target_oid) {
 
         var classTreeHelper = new pimcore.bundle.outputDataConfigToolkit.ClassTree(false);
@@ -372,7 +384,7 @@ pimcore.bundle.outputDataConfigToolkit.OutputDataConfigDialog = Class.create(pim
                     attr = record.data.configAttributes;
                 }
                 var element = this.getConfigElement(attr);
-                var copy = element.getCopyNode(record);
+                var copy = this.getSafeCopyNode(element, record);
                 element.getConfigDialog(copy);
 
                 if(this.selectionPanel) {
@@ -394,7 +406,7 @@ pimcore.bundle.outputDataConfigToolkit.OutputDataConfigDialog = Class.create(pim
                                     attr = record.data.configAttributes;
                                 }
                                 var element = this.getConfigElement(attr);
-                                var copy = element.getCopyNode(record);
+                                var copy = this.getSafeCopyNode(element, record);
                                 copy.data.configAttributes.icon = null;
                                 this.selectionPanel.getRootNode().appendChild(copy);
                             }, this);
@@ -426,6 +438,16 @@ pimcore.bundle.outputDataConfigToolkit.OutputDataConfigDialog = Class.create(pim
             autoScroll: true,
             height: 200,
             rootVisible: false,
+            hideHeaders: true,
+            columns: [{
+                xtype: 'treecolumn',
+                dataIndex: 'text',
+                flex: 1,
+                // node texts contain user-controlled labels, render them as text and not as HTML
+                renderer: function (value) {
+                    return Ext.util.Format.htmlEncode(value);
+                }
+            }],
             viewConfig: {
                 plugins: {
                     ptype: 'treeviewdragdrop',
