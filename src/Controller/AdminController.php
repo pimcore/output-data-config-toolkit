@@ -116,11 +116,12 @@ class AdminController extends UserAwareController
     {
         $this->checkBundlePermission();
 
-        Service::initChannelsForRootobject();
-        $channels = Service::getChannels();
-
+        // check the object first: initializing the channels writes missing root configurations
         $objectId = ParameterBagHelper::getInt($request->request, 'object_id');
         $object = $this->getObjectIfAllowed($objectId, 'view');
+
+        Service::initChannelsForRootobject();
+        $channels = Service::getChannels();
 
         $classList = $this->getFilteredClassDefinitionList($request);
 
