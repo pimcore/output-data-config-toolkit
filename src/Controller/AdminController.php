@@ -262,7 +262,9 @@ class AdminController extends UserAwareController
                     $class = ClassDefinition::getByName($request->query->getString('class_id'));
                 }
                 if (!$class) {
-                    throw new \Exception('Class ' . $request->query->getString('class_id') . self::NOT_FOUND_SUFFIX);
+                    $className = $request->query->getString('class_id');
+
+                    throw new NotFoundHttpException('Class ' . $className . self::NOT_FOUND_SUFFIX);
                 }
 
                 $object = $this->getObjectIfAllowed(ParameterBagHelper::getInt($request->query, 'objectId'), 'view');

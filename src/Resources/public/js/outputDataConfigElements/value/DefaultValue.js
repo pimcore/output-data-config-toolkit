@@ -128,6 +128,11 @@ pimcore.bundle.outputDataConfigToolkit.outputDataConfigElements.value.DefaultVal
         }
 
         var iconValue = this.icon ? this.icon.getValue() : null;
+        // only accept plain paths as custom icon (same rule as when a saved configuration is loaded),
+        // the value ends up unescaped in the node markup; anything else falls back to the default icon
+        if (typeof iconValue === 'string' && iconValue.length > 0 && !/^\/(?!\/)[^"'<>()\\\s]*$/.test(iconValue)) {
+            iconValue = '';
+        }
         if (iconValue != null && iconValue.length == 0) {
             iconValue = null;
             this.node.data.configAttributes.icon = iconValue;
