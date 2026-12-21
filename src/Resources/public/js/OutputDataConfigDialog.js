@@ -129,6 +129,16 @@ pimcore.bundle.outputDataConfigToolkit.OutputDataConfigDialog = Class.create(pim
                 },
                 region:'east',
                 tbar: headerConfig,
+                hideHeaders: true,
+                columns: [{
+                    xtype: 'treecolumn',
+                    dataIndex: 'text',
+                    flex: 1,
+                    // node texts contain user-controlled labels, render them as text and not as HTML
+                    renderer: function (value) {
+                        return Ext.util.Format.htmlEncode(value);
+                    }
+                }],
 
                 title: t('output_channel_definition'),
                 layout:'fit',
@@ -279,6 +289,11 @@ pimcore.bundle.outputDataConfigToolkit.OutputDataConfigDialog = Class.create(pim
             for(var i = 0; i < configuration.length; i++) {
                 var treenode = this.getConfigElement(configuration[i]).getConfigTreeNode(configuration[i]);
 
+                // tooltips are rendered as HTML, strip markup characters from stored values
+                if (typeof treenode.qtip === 'string') {
+                    treenode.qtip = treenode.qtip.replace(/[<>&"']/g, '');
+                }
+
                 if(configuration[i].childs) {
                     var childs = this.doBuildChannelConfigTree(configuration[i].childs);
                     treenode.children = childs;
@@ -286,7 +301,8 @@ pimcore.bundle.outputDataConfigToolkit.OutputDataConfigDialog = Class.create(pim
                         treenode.expandable = true;
                     }
                 }
-                if (configuration[i].icon != null && configuration[i].icon.length > 0) {
+                // only accept plain paths as custom icon, the value ends up unescaped in the node markup
+                if (typeof configuration[i].icon === 'string' && /^\/[^"'<>()\\\s]*$/.test(configuration[i].icon)) {
                     treenode.iconCls = null;
                     treenode.icon = configuration[i].icon;
                 }

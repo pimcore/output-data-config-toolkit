@@ -28,6 +28,8 @@ use Pimcore\Model\DataObject\Objectbrick\Definition;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
@@ -72,7 +74,11 @@ class AdminController extends UserAwareController
         $object = AbstractObject::getById($objectId);
 
         if (!$object) {
-            $this->jsonResponse(['error' => true, 'object' => (object)[]]);
+            return $this->jsonResponse(['error' => true, 'object' => (object)[]]);
+        }
+
+        if (!$object->isAllowed('view', $this->getPimcoreUser())) {
+            return $this->jsonResponse(['success' => false, 'object' => false]);
         }
 
         $event = new InitializeEvent($object);
@@ -100,7 +106,7 @@ class AdminController extends UserAwareController
         $channels = Service::getChannels();
 
         $objectId = ParameterBagHelper::getInt($request->request, 'object_id');
-        $object = AbstractObject::getById($objectId);
+        $object = $this->getObjectIfAllowed($objectId, 'view');
 
         $classList = $this->getFilteredClassDefinitionList($request);
 
@@ -160,7 +166,16 @@ class AdminController extends UserAwareController
     public function resetOutputConfigAction(Request $request)
     {
         try {
-            $config = OutputDefinition::getById(ParameterBagHelper::getInt($request->query, 'config_id'));
+            $config = $this->getOutputDefinition(ParameterBagHelper::getInt($request->query, 'config_id'));
+            if ($request->query->has('object_id')) {
+                $object = $this->getObjectIfAllowed(ParameterBagHelper::getInt($request->query, 'object_id'), 'save');
+                if ((int) $config->getObjectId() !== (int) $object->getId()) {
+                    throw new AccessDeniedHttpException('Output configuration does not belong to the given object.');
+                }
+            } else {
+                $this->getObjectIfAllowed((int) $config->getObjectId(), 'save');
+            }
+
             $config->delete();
 
             return $this->jsonResponse(['success' => true]);
@@ -180,7 +195,13 @@ class AdminController extends UserAwareController
     public function getOutputConfigAction(Request $request)
     {
         try {
-            $config = OutputDefinition::getById(ParameterBagHelper::getInt($request->query, 'config_id'));
+            $config = $this->getOutputDefinition(ParameterBagHelper::getInt($request->query, 'config_id'));
+            if ($request->query->has('object_id')) {
+                $object = $this->getObjectIfAllowed(ParameterBagHelper::getInt($request->query, 'object_id'), 'view');
+                $this->assertConfigBelongsTo($config, $object);
+            } else {
+                $this->getObjectIfAllowed((int) $config->getObjectId(), 'view');
+            }
 
             $objectClass = ClassDefinition::getById($config->getClassId());
             $configuration = json_decode($config->getConfiguration());
@@ -207,7 +228,15 @@ class AdminController extends UserAwareController
         try {
             $config = OutputDefinition::getById(ParameterBagHelper::getInt($request->query, 'config_id'));
             $class = null;
-            if (!$config) {
+            $object = null;
+            if ($config) {
+                if ($request->query->has('objectId')) {
+                    $object = $this->getObjectIfAllowed(ParameterBagHelper::getInt($request->query, 'objectId'), 'view');
+                    $this->assertConfigBelongsTo($config, $object);
+                } else {
+                    $this->getObjectIfAllowed((int) $config->getObjectId(), 'view');
+                }
+            } else {
                 if ($request->query->has('class_id')) {
                     $class = ClassDefinition::getByName($request->query->getString('class_id'));
                 }
@@ -215,7 +244,8 @@ class AdminController extends UserAwareController
                     throw new \Exception('Class ' . $request->query->getString('class_id') . ' not found.');
                 }
 
-                $config = OutputDefinition::getByObjectIdClassIdChannel(ParameterBagHelper::getInt($request->query, 'objectId'), $class->getId(), $request->query->getString('channel'));
+                $object = $this->getObjectIfAllowed(ParameterBagHelper::getInt($request->query, 'objectId'), 'view');
+                $config = OutputDefinition::getByObjectIdClassIdChannel($object->getId(), $class->getId(), $request->query->getString('channel'));
             }
 
             if ($config) {
@@ -226,10 +256,14 @@ class AdminController extends UserAwareController
 
                 return $this->jsonResponse(['success' => true, 'outputConfig' => $config]);
             } else {
+                if (!$object instanceof AbstractObject || !$object->isAllowed('save', $this->getPimcoreUser())) {
+                    throw new AccessDeniedHttpException('Missing save permission on data object.');
+                }
+
                 $config = new OutputDefinition();
                 $config->setChannel($request->query->getString('channel'));
                 $config->setClassId($class->getId());
-                $config->setObjectId(ParameterBagHelper::getInt($request->query, 'objectId'));
+                $config->setObjectId($object->getId());
                 $config->save();
 
                 return $this->jsonResponse(['success' => true, 'outputConfig' => $config]);
@@ -413,13 +447,11 @@ class AdminController extends UserAwareController
     public function saveOutputConfigAction(Request $request, EventDispatcherInterface $eventDispatcher)
     {
         try {
-            $config = OutputDefinition::getById(ParameterBagHelper::getInt($request->request, 'config_id'));
+            $object = $this->getObjectIfAllowed(ParameterBagHelper::getInt($request->request, 'object_id'), 'save');
+            $config = $this->getOutputDefinition(ParameterBagHelper::getInt($request->request, 'config_id'));
+            $this->assertConfigBelongsTo($config, $object);
 
-            $object = AbstractObject::getById(ParameterBagHelper::getInt($request->request, 'object_id'));
-            if (empty($object)) {
-                throw new \Exception('Data Object with ID' . ParameterBagHelper::getInt($request->request, 'object_id') . ' not found.');
-            }
-            if ($config->getObjectId() != ParameterBagHelper::getInt($request->request, 'object_id')) {
+            if ((int) $config->getObjectId() !== (int) $object->getId()) {
                 $newConfig = new OutputDefinition();
                 $newConfig->setChannel($config->getChannel());
                 $newConfig->setClassId($config->getClassId());
@@ -448,6 +480,59 @@ class AdminController extends UserAwareController
 
             return $this->jsonResponse(['success' => false, 'message' => $e->getMessage()]);
         }
+    }
+
+    /**
+     * Loads the data object and checks the given permission of the current user on it.
+     *
+     * @throws NotFoundHttpException
+     * @throws AccessDeniedHttpException
+     */
+    private function getObjectIfAllowed(int $objectId, string $permission): AbstractObject
+    {
+        $object = AbstractObject::getById($objectId);
+        if (!$object instanceof AbstractObject) {
+            throw new NotFoundHttpException('Data Object with ID ' . $objectId . ' not found.');
+        }
+
+        if (!$object->isAllowed($permission, $this->getPimcoreUser())) {
+            throw new AccessDeniedHttpException('Missing ' . $permission . ' permission on data object.');
+        }
+
+        return $object;
+    }
+
+    /**
+     * @throws NotFoundHttpException
+     */
+    private function getOutputDefinition(int $configId): OutputDefinition
+    {
+        $config = OutputDefinition::getById($configId);
+        if (!$config instanceof OutputDefinition) {
+            throw new NotFoundHttpException('Output configuration with ID ' . $configId . ' not found.');
+        }
+
+        return $config;
+    }
+
+    /**
+     * Ensures that the output configuration is defined on the object itself or on one of its ancestors,
+     * i.e. that it is the configuration the object uses or inherits.
+     *
+     * @throws AccessDeniedHttpException
+     */
+    private function assertConfigBelongsTo(OutputDefinition $config, AbstractObject $object): void
+    {
+        $configObjectId = (int) $config->getObjectId();
+        $current = $object;
+        while ($current instanceof AbstractObject) {
+            if ((int) $current->getId() === $configObjectId) {
+                return;
+            }
+            $current = $current->getParent();
+        }
+
+        throw new AccessDeniedHttpException('Output configuration does not belong to the given object.');
     }
 
     /**
